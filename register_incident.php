@@ -1,9 +1,15 @@
 <?php
+
 include 'config.php';
-if (!isset($_SESSION['user_id'])) {
+
+if (!isset($_SESSION['user_id']) || !in_array($_SESSION['role'], ['reporter', 'validator'])) {
     header('Location: login.php');
     exit;
 }
+
+// Obtener provincias y tipos de incidencias
+$provinces = $pdo->query("SELECT * FROM provinces ORDER BY name")->fetchAll();
+$incident_types = $pdo->query("SELECT * FROM incident_types ORDER BY name")->fetchAll();
 ?>
 <!DOCTYPE html>
 <html lang="es">
@@ -17,7 +23,7 @@ if (!isset($_SESSION['user_id'])) {
     <link rel="stylesheet" href="css/styles.css">
     <link rel="icon" href="favicon.ico" type="image/x-icon">
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
-    <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <style>
         #map { height: 400px; margin-bottom: 20px; border-radius: 8px; box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1); }
@@ -48,7 +54,7 @@ if (!isset($_SESSION['user_id'])) {
                 </ul>
                 <span class="navbar-text">
                     <i class="fas fa-user"></i> <?php echo htmlspecialchars($_SESSION['user_id']); ?> (<?php echo htmlspecialchars($_SESSION['role']); ?>)
-                    <a href="logout.php" class="btn btn-danger ms-2" data-bs-toggle="tooltip" data-bs-tooltip="Cerrar sesión"><i class="fas fa-sign-out-alt"></i> Salir</a>
+                    <a href="logout.php" class="btn btn-danger ms-2" data-bs-toggle="tooltip" title="Cerrar sesión"><i class="fas fa-sign-out-alt"></i> Salir</a>
                 </span>
             </div>
         </div>
@@ -78,7 +84,7 @@ if (!isset($_SESSION['user_id'])) {
         <div id="map" class="mb-4 position-relative">
             <div id="locationMessage" class="location-message"></div>
         </div>
-        <button id="getLocation" class="btn btn-primary mb-3" data-bs-toggle="tooltip" data-bs-tooltip="Usar mi ubicación actual"><i class="fas fa-crosshairs"></i> Obtener Ubicación</button>
+        <button id="getLocation" class="btn btn-primary mb-3" data-bs-toggle="tooltip" title="Usar mi ubicación actual"><i class="fas fa-crosshairs"></i> Obtener Ubicación</button>
 
         <!-- Formulario -->
         <div class="form-container position-relative">
@@ -86,42 +92,43 @@ if (!isset($_SESSION['user_id'])) {
             <form id="incidentForm" action="save_incident.php" method="POST" enctype="multipart/form-data">
                 <div class="mb-3">
                     <label class="form-label"><i class="fas fa-heading"></i> Título</label>
-                    <input type="text" name="title" class="form-control" required data-bs-toggle="tooltip" data-bs-tooltip="Título breve de la incidencia">
+                    <input type="text" name="title" class="form-control" required data-bs-toggle="tooltip" title="Título breve de la incidencia">
                 </div>
                 <div class="mb-3">
                     <label class="form-label"><i class="fas fa-align-left"></i> Descripción</label>
-                    <textarea name="description" class="form-control" rows="4" required data-bs-toggle="tooltip" data-bs-tooltip="Describe la incidencia en detalle"></textarea>
+                    <textarea name="description" class="form-control" rows="4" required data-bs-toggle="tooltip" title="Describe la incidencia en detalle"></textarea>
                 </div>
                 <div class="row mb-3">
                     <div class="col-md-6">
                         <label class="form-label"><i class="fas fa-map-marker-alt"></i> Latitud</label>
-                        <input type="number" step="any" name="latitude" id="latitude" class="form-control" required readonly>
+                        <input type="number" step="any" name="lat" id="latitude" class="form-control" required readonly>
                     </div>
                     <div class="col-md-6">
                         <label class="form-label"><i class="fas fa-map-marker-alt"></i> Longitud</label>
-                        <input type="number" step="any" name="longitude" id="longitude" class="form-control" required readonly>
+                        <input type="number" step="any" name="lng" id="longitude" class="form-control" required readonly>
                     </div>
                 </div>
                 <div class="row mb-3">
                     <div class="col-md-6">
                         <label class="form-label"><i class="fas fa-skull"></i> Muertos</label>
-                        <input type="number" name="fatalities" class="form-control" min="0" required data-bs-toggle="tooltip" data-bs-tooltip="Número de personas fallecidas">
+                        <input type="number" name="deaths" class="form-control" min="0" required data-bs-toggle="tooltip" title="Número de personas fallecidas">
                     </div>
                     <div class="col-md-6">
                         <label class="form-label"><i class="fas fa-user-injured"></i> Heridos</label>
-                        <input type="number" name="injured" class="form-control" min="0" required data-bs-toggle="tooltip" data-bs-tooltip="Número de personas heridas">
+                        <input type="number" name="injured" class="form-control" min="0" required data-bs-toggle="tooltip" title="Número de personas heridas">
                     </div>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label"><i class="fas fa-dollar-sign"></i> Pérdida Estimada (DOP)</label>
+                    <input type="number" name="loss" class="form-control" step="0.01" min="0" value="0.00" required data-bs-toggle="tooltip" title="Pérdida estimada en pesos dominicanos">
                 </div>
                 <div class="mb-3">
                     <label class="form-label"><i class="fas fa-map"></i> Provincia</label>
                     <select name="province_id" id="province_id" class="form-control" required>
                         <option value="">Selecciona una provincia</option>
-                        <?php
-                        $stmt = $pdo->query("SELECT * FROM provinces ORDER BY name");
-                        while ($prov = $stmt->fetch(PDO::FETCH_ASSOC)) {
-                            echo "<option value='{$prov['id']}'>" . htmlspecialchars($prov['name']) . "</option>";
-                        }
-                        ?>
+                        <?php foreach ($provinces as $prov): ?>
+                            <option value="<?php echo $prov['id']; ?>"><?php echo htmlspecialchars($prov['name']); ?></option>
+                        <?php endforeach; ?>
                     </select>
                 </div>
                 <div class="mb-3">
@@ -131,30 +138,31 @@ if (!isset($_SESSION['user_id'])) {
                     </select>
                 </div>
                 <div class="mb-3">
-                    <label class="form-label"><i class="fas fa-home"></i> Barrio</label>
-                    <select name="neighborhood_id" id="neighborhood_id" class="form-control" required>
+                    <label class="form-label"><i class="fas fa-home"></i> Barrio (Opcional)</label>
+                    <select name="neighborhood_id" id="neighborhood_id" class="form-control">
                         <option value="">Selecciona un barrio</option>
                     </select>
                 </div>
                 <div class="mb-3">
                     <label class="form-label"><i class="fas fa-list"></i> Tipo de Incidencia</label>
-                    <select name="incident_type_id" class="form-control" required>
+                    <select name="incident_type" id="incident_type" class="form-control" required>
                         <option value="">Selecciona un tipo</option>
-                        <?php
-                        $stmt = $pdo->query("SELECT * FROM incident_types ORDER BY name");
-                        while ($type = $stmt->fetch(PDO::FETCH_ASSOC)) {
-                            echo "<option value='{$type['id']}'>" . htmlspecialchars($type['name']) . "</option>";
-                        }
-                        ?>
+                        <?php foreach ($incident_types as $type): ?>
+                            <option value="<?php echo htmlspecialchars($type['name']); ?>"><?php echo htmlspecialchars($type['name']); ?></option>
+                        <?php endforeach; ?>
                     </select>
                 </div>
                 <div class="mb-3">
-                    <label class="form-label"><i class="fas fa-image"></i> Imagen</label>
+                    <label class="form-label"><i class="fas fa-link"></i> Enlace Social (Opcional)</label>
+                    <input type="url" name="social_link" class="form-control" data-bs-toggle="tooltip" title="Enlace a publicación en redes sociales">
+                </div>
+                <div class="mb-3">
+                    <label class="form-label"><i class="fas fa-image"></i> Imagen (Opcional, JPG/PNG, máx. 5MB)</label>
                     <input type="file" name="image" id="imageInput" class="form-control" accept="image/jpeg,image/png">
                     <img id="imagePreview" class="image-preview" alt="Vista previa de la imagen">
                 </div>
-                <button type="submit" class="btn btn-success" data-bs-toggle="tooltip" data-bs-tooltip="Registrar incidencia"><i class="fas fa-save"></i> Registrar</button>
-                <a href="index.php" class="btn btn-secondary" data-bs-toggle="tooltip" data-bs-tooltip="Volver al inicio"><i class="fas fa-arrow-left"></i> Cancelar</a>
+                <button type="submit" class="btn btn-success" data-bs-toggle="tooltip" title="Registrar incidencia"><i class="fas fa-save"></i> Registrar</button>
+                <a href="index.php" class="btn btn-secondary" data-bs-toggle="tooltip" title="Volver al inicio"><i class="fas fa-arrow-left"></i> Cancelar</a>
             </form>
         </div>
 
@@ -186,7 +194,7 @@ if (!isset($_SESSION['user_id'])) {
         });
 
         // Inicializar mapa
-        var map = L.map('map').setView([18.7357, -70.1627], 8); 
+        var map = L.map('map').setView([18.7357, -70.1627], 8);
         L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
             attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
         }).addTo(map);
@@ -205,36 +213,24 @@ if (!isset($_SESSION['user_id'])) {
             locationMessage.style.display = 'block';
             locationMessage.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Buscando ubicación...';
 
-            // Geocodificación inversa con Nominatim
+            // Geocodificación inversa
             $.ajax({
-                url: 'https://nominatim.openstreetmap.org/reverse',
+                url: 'reverse_geocode.php',
                 type: 'GET',
-                data: {
-                    format: 'json',
-                    lat: lat,
-                    lon: lng,
-                    zoom: 18,
-                    addressdetails: 1
-                },
-                headers: {
-                    'User-Agent': 'IncidenciasRD/1.0 (contacto@example.com)' 
-                },
+                data: { lat: lat, lon: lng },
+                dataType: 'json',
                 success: function(data) {
                     locationMessage.style.display = 'none';
-                    if (data && data.address) {
-                        var province = data.address.state || data.address.county || '';
-                        var municipality = data.address.city || data.address.town || data.address.municipality || '';
-                        var neighborhood = data.address.suburb || data.address.neighbourhood || '';
-
-                        // Buscar en la base de datos
+                    if (data.success) {
                         $.ajax({
                             url: 'find_location.php',
                             type: 'POST',
                             data: {
-                                province: province,
-                                municipality: municipality,
-                                neighborhood: neighborhood
+                                province: data.province,
+                                municipality: data.municipality,
+                                neighborhood: data.neighborhood
                             },
+                            dataType: 'json',
                             success: function(response) {
                                 if (response.success) {
                                     $('#province_id').val(response.province_id || '');
@@ -292,38 +288,27 @@ if (!isset($_SESSION['user_id'])) {
                     if (marker) map.removeLayer(marker);
                     marker = L.marker([lat, lng]).addTo(map);
 
-                    // Geocodificación inversa para la ubicación actual
+                    // Geocodificación inversa
                     var locationMessage = document.getElementById('locationMessage');
                     locationMessage.style.display = 'block';
                     locationMessage.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Buscando ubicación...';
                     $.ajax({
-                        url: 'https://nominatim.openstreetmap.org/reverse',
+                        url: 'reverse_geocode.php',
                         type: 'GET',
-                        data: {
-                            format: 'json',
-                            lat: lat,
-                            lon: lng,
-                            zoom: 18,
-                            addressdetails: 1
-                        },
-                        headers: {
-                            'User-Agent': 'IncidenciasRD/1.0 (contacto@example.com)' 
-                        },
+                        data: { lat: lat, lon: lng },
+                        dataType: 'json',
                         success: function(data) {
                             locationMessage.style.display = 'none';
-                            if (data && data.address) {
-                                var province = data.address.state || data.address.county || '';
-                                var municipality = data.address.city || data.address.town || data.address.municipality || '';
-                                var neighborhood = data.address.suburb || data.address.neighbourhood || '';
-
+                            if (data.success) {
                                 $.ajax({
                                     url: 'find_location.php',
                                     type: 'POST',
                                     data: {
-                                        province: province,
-                                        municipality: municipality,
-                                        neighborhood: neighborhood
+                                        province: data.province,
+                                        municipality: data.municipality,
+                                        neighborhood: data.neighborhood
                                     },
+                                    dataType: 'json',
                                     success: function(response) {
                                         if (response.success) {
                                             $('#province_id').val(response.province_id || '');
@@ -385,6 +370,7 @@ if (!isset($_SESSION['user_id'])) {
                     url: 'get_municipalities.php',
                     type: 'POST',
                     data: { province_id: provinceId },
+                    dataType: 'html',
                     success: function(data) {
                         $('#municipality_id').html('<option value="">Selecciona un municipio</option>' + data);
                     },
@@ -406,6 +392,7 @@ if (!isset($_SESSION['user_id'])) {
                     url: 'get_neighborhoods.php',
                     type: 'POST',
                     data: { municipality_id: municipalityId },
+                    dataType: 'html',
                     success: function(data) {
                         $('#neighborhood_id').html('<option value="">Selecciona un barrio</option>' + data);
                     },
@@ -432,23 +419,28 @@ if (!isset($_SESSION['user_id'])) {
             }
         });
 
-        // validacion y confirmacion del form
+        // Validación y confirmación del formulario
         $('#incidentForm').submit(function(e) {
             e.preventDefault();
             var lat = $('#latitude').val();
             var lng = $('#longitude').val();
-            var fatalities = parseInt($('input[name="fatalities"]').val());
+            var deaths = parseInt($('input[name="deaths"]').val());
             var injured = parseInt($('input[name="injured"]').val());
+            var loss = parseFloat($('input[name="loss"]').val());
             if (!lat || !lng) {
                 alert('Por favor, selecciona una ubicación en el mapa.');
                 return;
             }
-            if (isNaN(fatalities) || fatalities < 0) {
+            if (isNaN(deaths) || deaths < 0) {
                 alert('El número de muertos debe ser un número entero no negativo.');
                 return;
             }
             if (isNaN(injured) || injured < 0) {
                 alert('El número de heridos debe ser un número entero no negativo.');
+                return;
+            }
+            if (isNaN(loss) || loss < 0) {
+                alert('La pérdida estimada debe ser un número no negativo.');
                 return;
             }
             $('#confirmModal').modal('show');
@@ -463,6 +455,7 @@ if (!isset($_SESSION['user_id'])) {
                 data: formData,
                 processData: false,
                 contentType: false,
+                dataType: 'json',
                 success: function(response) {
                     $('.ajax-loader').hide();
                     $('#confirmModal').modal('hide');
@@ -471,7 +464,7 @@ if (!isset($_SESSION['user_id'])) {
                         $('#imagePreview').hide();
                         map.setView([18.7357, -70.1627], 8);
                         if (marker) map.removeLayer(marker);
-                        alert('Incidencia registrada correctamente con ' + formData.get('fatalities') + ' muertos y ' + formData.get('injured') + ' heridos.');
+                        alert('Incidencia registrada correctamente con ' + formData.get('deaths') + ' muertos y ' + formData.get('injured') + ' heridos.');
                         window.location.reload();
                     } else {
                         alert('Error: ' + response.error);
